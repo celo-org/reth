@@ -458,13 +458,16 @@ where
             .spawn_with_state_at_block(block.parent_hash(), move |eth_api, mut db| {
                 // 1. position the state before the transaction at the index, capturing
                 //    block-scoped EVM context from block-start state on the way, so the traced
-                //    call sees the same context a transaction included in this block would
+                //    call sees the same context a transaction included in this block would.
+                //    Explicit state overrides opt out: the caller diverged from canonical state,
+                //    so the context is loaded from the overridden state instead, matching the
+                //    non-tx-index path.
                 let replay_ctx = eth_api.replay_block_until_capturing_ctx(
                     &mut db,
                     &block,
                     tx_index,
                     bal.as_deref(),
-                    true,
+                    !overrides.has_state(),
                 )?;
 
                 // 2. now execute the trace call on this state
@@ -547,11 +550,18 @@ where
                     // to be replayed
                     // Execute all transactions until index, capturing block-scoped EVM context
                     // from block-start state, so bundle calls simulated at a mid-block position
-                    // see the same context a transaction included in this block would. No BAL
-                    // positioning here: bundle transactions commit state on top, and an attached
-                    // BAL would take read precedence over the committed changes
-                    replay_ctx = eth_api
-                        .replay_block_until_capturing_ctx(&mut db, &block, num_txs, None, true)?;
+                    // see the same context a transaction included in this block would. Explicit
+                    // state overrides opt out: the caller diverged from canonical state, so the
+                    // context is loaded from the overridden state instead. No BAL positioning
+                    // here: bundle transactions commit state on top, and an attached BAL would
+                    // take read precedence over the committed changes
+                    replay_ctx = eth_api.replay_block_until_capturing_ctx(
+                        &mut db,
+                        &block,
+                        num_txs,
+                        None,
+                        state_overrides.is_none(),
+                    )?;
                 }
 
                 // Trace all bundles
